@@ -53,7 +53,7 @@ impl App {
             let rows = s
                 .arrivals
                 .get(id)
-                .map_or(1, |(_, list)| list.len().clamp(1, ARRIVALS_SHOWN));
+                .map_or(1, |f| f.arrivals.len().clamp(1, ARRIVALS_SHOWN));
             rows as u16 + 2
         };
 
@@ -85,9 +85,7 @@ impl App {
                 .find(|stop| stop.id == *id)
                 .map_or("", |stop| stop.name.as_str());
             let fetched = s.arrivals.get(id);
-            let age = fetched.map_or(tr("cargando…", "loading…").to_owned(), |(at, _)| {
-                ago(*at)
-            });
+            let age = fetched.map_or(tr("cargando…", "loading…").to_owned(), |f| ago(f.at));
             let focus = if i == self.selected {
                 Focus::Active
             } else {
@@ -98,14 +96,15 @@ impl App {
             let width = usize::from(rect.width);
             let rows: Vec<Line> = match fetched {
                 None => vec![],
-                Some((_, list)) if list.is_empty() => {
+                Some(f) if f.arrivals.is_empty() => {
                     vec![
                         tr(" sin autobuses previstos", " no buses expected")
                             .fg(t.muted)
                             .into(),
                     ]
                 }
-                Some((_, list)) => list
+                Some(f) => f
+                    .arrivals
                     .iter()
                     .take(ARRIVALS_SHOWN)
                     .map(|a| arrival_row(a, now, width))
@@ -128,8 +127,9 @@ impl App {
         let coming: Vec<(Point, &Arrival)> = s
             .arrivals
             .get(id)
-            .map(|(_, list)| {
-                list.iter()
+            .map(|f| {
+                f.arrivals
+                    .iter()
                     .take(ARRIVALS_SHOWN)
                     .filter_map(|a| Some(((a.lon?, a.lat?), a)))
                     .collect()

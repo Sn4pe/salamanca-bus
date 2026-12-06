@@ -36,7 +36,7 @@ use self::map::{Basemap, MapFrame, View};
 use self::palette::Palette;
 use self::settings::{load_favourites, load_settings, system_appearance, system_lang};
 use self::theme::{set_appearance, theme};
-use self::worker::{Shared, worker};
+use self::worker::{Shared, lock, worker};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -74,8 +74,14 @@ struct App {
     /// The Map tab's view once moved or zoomed; `None` fits it to what is shown.
     view: Option<View>,
     map_frame: Option<MapFrame>,
-    /// Where a drag on the map started, and the view then.
-    drag: Option<(Position, View)>,
+    drag: Option<Drag>,
+}
+
+/// A drag on the map: where it started, and the view then.
+#[derive(Clone, Copy)]
+struct Drag {
+    from: Position,
+    start: View,
 }
 
 pub fn run(client: Client) -> io::Result<()> {
@@ -196,8 +202,9 @@ impl App {
         ])
         .areas(frame.area());
         let padded = Margin::new(2, 0);
+        // Its own handle, so the guard doesn't borrow `self` while the tabs draw.
         let shared = self.shared.clone();
-        let s = shared.lock().unwrap();
+        let s = lock(&shared);
 
         let mut top = vec![(vec!["salbus".fg(t.primary).bold(), "   ".into()], None)];
         for (tab, name) in [
@@ -219,7 +226,7 @@ impl App {
         frame.render_widget(top, header.inner(padded));
         let freshest = match s.tab {
             Tab::Stops => None,
-            Tab::Arrivals => s.arrivals.values().map(|(at, _)| *at).max(),
+            Tab::Arrivals => s.arrivals.values().map(|f| f.at).max(),
             Tab::Map => s.positions_at,
         };
         let live = match freshest {

@@ -19,11 +19,33 @@ use super::{App, Hit};
 
 pub(super) type Point = (f64, f64); // (lon, lat)
 
-const LANDMARKS: [(&str, &str, f64, f64); 4] = [
-    ("Plaza Mayor", "Plaza Mayor", -5.6640, 40.9650),
-    ("Estación de tren", "Train station", -5.6487, 40.9722),
-    ("Hospital", "Hospital", -5.6754, 40.9621),
-    ("Río Tormes", "Tormes river", -5.6610, 40.9515),
+struct Landmark {
+    es: &'static str,
+    en: &'static str,
+    at: Point,
+}
+
+const LANDMARKS: [Landmark; 4] = [
+    Landmark {
+        es: "Plaza Mayor",
+        en: "Plaza Mayor",
+        at: (-5.6640, 40.9650),
+    },
+    Landmark {
+        es: "Estación de tren",
+        en: "Train station",
+        at: (-5.6487, 40.9722),
+    },
+    Landmark {
+        es: "Hospital",
+        en: "Hospital",
+        at: (-5.6754, 40.9621),
+    },
+    Landmark {
+        es: "Río Tormes",
+        en: "Tormes river",
+        at: (-5.6610, 40.9515),
+    },
 ];
 
 /// The map's line legend needs less.
@@ -246,9 +268,9 @@ impl App {
             tr("Todas las líneas", "All lines").to_owned(),
             s.positions.len(),
         )];
-        entries.extend(on_road.into_iter().map(|(line, name, buses)| {
-            let mark = badge(&line);
-            (Some(line), mark, name, buses)
+        entries.extend(on_road.into_iter().map(|road| {
+            let mark = badge(&road.line);
+            (Some(road.line), mark, road.name, road.buses)
         }));
         // Keep the selected line on screen when the list is taller than the panel.
         let at = entries
@@ -346,8 +368,9 @@ impl App {
                 }
                 // Zoomed out to the whole network the names would sit on top of each other.
                 let places = if cell < 0.0015 { &LANDMARKS[..] } else { &[] };
-                for &(es, en, lon, lat) in places {
-                    let name = tr(es, en);
+                for place in places {
+                    let name = tr(place.es, place.en);
+                    let (lon, lat) = place.at;
                     let shift = cell * (name.chars().count() as f64) / 2.0;
                     ctx.print(lon - shift, lat, name.fg(t.stop).italic());
                 }
@@ -365,16 +388,27 @@ impl App {
     }
 }
 
-/// (line, name, buses) for every line with a bus on the road, in line order.
-pub(super) fn lines_on_road(positions: &[Vehicle]) -> Vec<(String, String, usize)> {
-    let mut lines: Vec<(String, String, usize)> = vec![];
+/// A line with buses on the road, and how many.
+pub(super) struct LineOnRoad {
+    pub(super) line: String,
+    name: String,
+    buses: usize,
+}
+
+/// Every line with a bus on the road, in line order.
+pub(super) fn lines_on_road(positions: &[Vehicle]) -> Vec<LineOnRoad> {
+    let mut lines: Vec<LineOnRoad> = vec![];
     for v in positions {
-        match lines.iter_mut().find(|(line, _, _)| *line == v.line) {
-            Some(entry) => entry.2 += 1,
-            None => lines.push((v.line.clone(), v.line_name.clone(), 1)),
+        match lines.iter_mut().find(|road| road.line == v.line) {
+            Some(road) => road.buses += 1,
+            None => lines.push(LineOnRoad {
+                line: v.line.clone(),
+                name: v.line_name.clone(),
+                buses: 1,
+            }),
         }
     }
-    lines.sort_by_key(|(line, _, _)| api::numeric(line));
+    lines.sort_by_key(|road| api::numeric(&road.line));
     lines
 }
 

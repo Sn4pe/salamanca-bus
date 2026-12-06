@@ -15,6 +15,7 @@ use super::i18n::{lang, set_lang, tr};
 use super::settings::{load_settings, save_settings};
 use super::theme::{Appearance, appearance, set_appearance, theme};
 use super::widgets::{Focus, clip, panel};
+use super::worker::lock;
 use super::{App, Hit, Tab};
 
 #[derive(Clone, Copy)]
@@ -25,6 +26,44 @@ pub(super) enum Command {
     Theme,
     Language,
     Quit,
+}
+
+impl Command {
+    const ALL: [Command; 8] = [
+        Command::Go(Tab::Stops),
+        Command::Go(Tab::Arrivals),
+        Command::Go(Tab::Map),
+        Command::Refresh,
+        Command::Replay,
+        Command::Theme,
+        Command::Language,
+        Command::Quit,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Command::Go(Tab::Stops) => tr("Ir a Paradas", "Go to Stops"),
+            Command::Go(Tab::Arrivals) => tr("Ir a Llegadas", "Go to Arrivals"),
+            Command::Go(Tab::Map) => tr("Ir al Mapa", "Go to Map"),
+            Command::Refresh => tr("Actualizar ahora", "Refresh now"),
+            Command::Replay => tr("Ver llegar el autobús", "Watch the bus pull in"),
+            Command::Theme => match appearance() {
+                Appearance::Dark => tr("Modo claro", "Light mode"),
+                Appearance::Light => tr("Modo oscuro", "Dark mode"),
+            },
+            Command::Language => tr("English (cambiar idioma)", "Español (change language)"),
+            Command::Quit => tr("Salir", "Quit"),
+        }
+    }
+
+    /// The key that does the same outside the palette, if any.
+    fn key(self) -> &'static str {
+        match self {
+            Command::Refresh => "r",
+            Command::Quit => "q",
+            _ => "",
+        }
+    }
 }
 
 #[derive(Default)]
@@ -52,7 +91,7 @@ impl App {
                 p.selected = 0;
             }
             KeyCode::Enter => {
-                let chosen = found.get(p.selected).map(|&(c, ..)| c);
+                let chosen = found.get(p.selected).copied();
                 self.palette = None;
                 return chosen.map_or(Continue(()), |c| self.run(c));
             }
@@ -61,50 +100,20 @@ impl App {
         Continue(())
     }
 
-    /// The commands whose name matches what is typed in the palette: (command, name, key).
-    pub(super) fn palette_commands(&self) -> Vec<(Command, String, &'static str)> {
-        let theme_name = match appearance() {
-            Appearance::Dark => tr("Modo claro", "Light mode"),
-            Appearance::Light => tr("Modo oscuro", "Dark mode"),
-        };
-        let all = [
-            (
-                Command::Go(Tab::Stops),
-                tr("Ir a Paradas", "Go to Stops"),
-                "",
-            ),
-            (
-                Command::Go(Tab::Arrivals),
-                tr("Ir a Llegadas", "Go to Arrivals"),
-                "",
-            ),
-            (Command::Go(Tab::Map), tr("Ir al Mapa", "Go to Map"), ""),
-            (Command::Refresh, tr("Actualizar ahora", "Refresh now"), "r"),
-            (
-                Command::Replay,
-                tr("Ver llegar el autobús", "Watch the bus pull in"),
-                "",
-            ),
-            (Command::Theme, theme_name, ""),
-            (
-                Command::Language,
-                tr("English (cambiar idioma)", "Español (change language)"),
-                "",
-            ),
-            (Command::Quit, tr("Salir", "Quit"), "q"),
-        ];
+    /// The commands whose name matches what is typed in the palette.
+    pub(super) fn palette_commands(&self) -> Vec<Command> {
         let query = self
             .palette
             .as_ref()
             .map_or(String::new(), |p| api::fold(&p.query));
-        all.into_iter()
-            .filter(|(_, name, _)| api::fold(name).contains(&query))
-            .map(|(c, name, key)| (c, name.to_owned(), key))
+        Command::ALL
+            .into_iter()
+            .filter(|c| api::fold(c.name()).contains(&query))
             .collect()
     }
 
     pub(super) fn run(&mut self, command: Command) -> ControlFlow<()> {
-        let mut s = self.shared.lock().unwrap();
+        let mut s = lock(&self.shared);
         match command {
             Command::Go(tab) => s.tab = tab,
             Command::Refresh => s.refresh = true,
@@ -175,7 +184,8 @@ impl App {
                 none,
             );
         }
-        for (i, (_, name, key)) in found.iter().enumerate() {
+        for (i, command) in found.iter().enumerate() {
+            let (name, key) = (command.name(), command.key());
             let row = Rect {
                 y: inner.y + 2 + i as u16,
                 height: 1,

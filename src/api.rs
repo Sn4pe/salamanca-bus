@@ -141,7 +141,7 @@ impl Client {
 
     // One lock held across the request: one in flight, paced. Token bucket if bursts matter.
     fn get(&self, path: &str) -> Result<Vec<Value>, Error> {
-        let mut gate = self.gate.lock().unwrap();
+        let mut gate = self.gate.lock().expect("request gate lock poisoned");
         let mut backoffs = BACKOFF_SECS.iter();
         loop {
             if gate

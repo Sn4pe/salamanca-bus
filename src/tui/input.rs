@@ -10,7 +10,8 @@ use crate::api;
 use super::map::{MapFrame, View, lines_on_road};
 use super::palette::Palette;
 use super::settings::save_favourites;
-use super::{App, Hit, Tab};
+use super::worker::lock;
+use super::{App, Drag, Hit, Tab};
 
 /// Which way to move through a list.
 #[derive(Clone, Copy)]
@@ -23,7 +24,7 @@ impl App {
     pub(super) fn on_mouse(&mut self, mouse: MouseEvent) -> ControlFlow<()> {
         let at = Position::new(mouse.column, mouse.row);
         self.mouse = Some(at);
-        let on_map = self.shared.lock().unwrap().tab == Tab::Map;
+        let on_map = lock(&self.shared).tab == Tab::Map;
         let over_map =
             on_map && self.palette.is_none() && self.map_frame.is_some_and(|m| m.area.contains(at));
         match mouse.kind {
@@ -45,12 +46,15 @@ impl App {
             MouseEventKind::ScrollDown => self.on_key(KeyCode::Down.into()),
             MouseEventKind::ScrollUp => self.on_key(KeyCode::Up.into()),
             MouseEventKind::Down(MouseButton::Left) if over_map => {
-                self.drag = self.map_frame.map(|m| (at, self.view.unwrap_or(m.view())));
+                self.drag = self.map_frame.map(|m| Drag {
+                    from: at,
+                    start: self.view.unwrap_or(m.view()),
+                });
                 Continue(())
             }
             MouseEventKind::Drag(MouseButton::Left) => {
                 // A click without movement leaves the view as it was.
-                if let (Some((from, start)), Some(m)) = (self.drag, self.map_frame)
+                if let (Some(Drag { from, start }), Some(m)) = (self.drag, self.map_frame)
                     && at != from
                 {
                     let (w, h) = m.cell();
@@ -74,7 +78,8 @@ impl App {
                         return self
                             .palette_commands()
                             .get(i)
-                            .map_or(Continue(()), |&(c, ..)| self.run(c));
+                            .copied()
+                            .map_or(Continue(()), |c| self.run(c));
                     }
                     _ => self.palette = None,
                 }
@@ -89,7 +94,7 @@ impl App {
                     .map(|(_, hit)| hit.clone());
                 match hit {
                     Some(Hit::Key(code)) => return self.on_key(code.into()),
-                    Some(Hit::Tab(tab)) => self.shared.lock().unwrap().tab = tab,
+                    Some(Hit::Tab(tab)) => lock(&self.shared).tab = tab,
                     // A second click on the chosen stop saves it, like Enter.
                     Some(Hit::Result(i)) if self.results.selected() == Some(i) => {
                         return self.on_key(KeyCode::Enter.into());
@@ -124,8 +129,9 @@ impl App {
         if self.palette.is_some() {
             return self.on_palette_key(key.code);
         }
+        // Its own handle, so the guard doesn't borrow `self` in the arms below.
         let shared = self.shared.clone();
-        let mut s = shared.lock().unwrap();
+        let mut s = lock(&shared);
         match (s.tab, key.code) {
             (Tab::Stops, KeyCode::Tab) | (Tab::Map, KeyCode::BackTab) => s.tab = Tab::Arrivals,
             (Tab::Arrivals, KeyCode::Tab) | (Tab::Stops, KeyCode::BackTab) => s.tab = Tab::Map,
@@ -210,12 +216,12 @@ impl App {
 
     /// All lines, then each line with a bus on the road, then all again.
     fn cycle_line(&mut self, step: Step) {
-        let s = self.shared.lock().unwrap();
+        let s = lock(&self.shared);
         let mut options: Vec<Option<String>> = vec![None];
         options.extend(
             lines_on_road(&s.positions)
                 .into_iter()
-                .map(|(line, _, _)| Some(line)),
+                .map(|road| Some(road.line)),
         );
         let at = options.iter().position(|o| *o == self.line).unwrap_or(0);
         let step = match step {

@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use ratatui::style::Color;
+use serde::{Deserialize, Serialize};
 
 /// Own background, so it looks the same on any terminal theme; blues from the operator's site.
 pub(super) struct Theme {
@@ -27,7 +28,35 @@ pub(super) struct Theme {
 static TRUECOLOR: LazyLock<bool> = LazyLock::new(|| {
     std::env::var("COLORTERM").is_ok_and(|v| v.contains("truecolor") || v.contains("24bit"))
 });
-pub(super) static LIGHT: AtomicBool = AtomicBool::new(false);
+static LIGHT: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Appearance {
+    Dark,
+    Light,
+}
+
+impl Appearance {
+    pub(super) fn toggled(self) -> Self {
+        match self {
+            Appearance::Dark => Appearance::Light,
+            Appearance::Light => Appearance::Dark,
+        }
+    }
+}
+
+pub(super) fn appearance() -> Appearance {
+    if LIGHT.load(Relaxed) {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    }
+}
+
+pub(super) fn set_appearance(appearance: Appearance) {
+    LIGHT.store(appearance == Appearance::Light, Relaxed);
+}
 
 static DARK_THEME: LazyLock<Theme> = LazyLock::new(|| Theme {
     bg: rgb(0x0c111d),
@@ -67,10 +96,9 @@ static LIGHT_THEME: LazyLock<Theme> = LazyLock::new(|| Theme {
 });
 
 pub(super) fn theme() -> &'static Theme {
-    if LIGHT.load(Relaxed) {
-        &LIGHT_THEME
-    } else {
-        &DARK_THEME
+    match appearance() {
+        Appearance::Dark => &DARK_THEME,
+        Appearance::Light => &LIGHT_THEME,
     }
 }
 
@@ -126,7 +154,7 @@ pub(super) fn line_colour(line: &str) -> Color {
         "92" => 0x9a80ac,
         _ => 0x8f8a80,
     };
-    if !LIGHT.load(Relaxed) {
+    if appearance() == Appearance::Dark {
         return rgb(hex);
     }
     // The same hues, darkened to read on a light background.

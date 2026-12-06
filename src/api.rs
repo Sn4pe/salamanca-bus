@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const BASE: &str = "https://salamancadetransportes.com/api/siri";
@@ -15,6 +15,14 @@ const SPACING: Duration = Duration::from_secs(2);
 const BACKOFF_SECS: [u64; 2] = [8, 16];
 /// A 403 is Cloudflare's wall for the whole IP. Send nothing for this long.
 const BLOCK_PAUSE: Duration = Duration::from_secs(300);
+
+/// The language of messages meant for people.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    Es,
+    En,
+}
 
 #[derive(Debug, Clone)]
 pub enum Error {
@@ -26,24 +34,26 @@ pub enum Error {
 }
 
 impl Error {
-    pub fn message(&self, english: bool) -> String {
-        match (self, english) {
-            (Error::Blocked, false) => {
+    pub fn message(&self, lang: Lang) -> String {
+        match (self, lang) {
+            (Error::Blocked, Lang::Es) => {
                 "bloqueado por la web (403); sin peticiones durante 5 min".to_owned()
             }
-            (Error::Blocked, true) => "blocked by the site (403); no requests for 5 min".to_owned(),
-            (Error::RateLimited, false) => {
+            (Error::Blocked, Lang::En) => {
+                "blocked by the site (403); no requests for 5 min".to_owned()
+            }
+            (Error::RateLimited, Lang::Es) => {
                 "demasiadas peticiones (429); prueba en un minuto".to_owned()
             }
-            (Error::RateLimited, true) => {
+            (Error::RateLimited, Lang::En) => {
                 "too many requests (429); try again in a minute".to_owned()
             }
-            (Error::Http(code), false) => format!("la web respondió HTTP {code}"),
-            (Error::Http(code), true) => format!("the site answered HTTP {code}"),
-            (Error::Network(e), false) => format!("fallo de red: {e}"),
-            (Error::Network(e), true) => format!("network error: {e}"),
-            (Error::Body(e), false) => format!("respuesta inesperada de la web: {e}"),
-            (Error::Body(e), true) => format!("unexpected answer from the site: {e}"),
+            (Error::Http(code), Lang::Es) => format!("la web respondió HTTP {code}"),
+            (Error::Http(code), Lang::En) => format!("the site answered HTTP {code}"),
+            (Error::Network(e), Lang::Es) => format!("fallo de red: {e}"),
+            (Error::Network(e), Lang::En) => format!("network error: {e}"),
+            (Error::Body(e), Lang::Es) => format!("respuesta inesperada de la web: {e}"),
+            (Error::Body(e), Lang::En) => format!("unexpected answer from the site: {e}"),
         }
     }
 }
@@ -51,9 +61,11 @@ impl Error {
 /// The CLI speaks Spanish.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(&self.message(false))
+        f.write_str(&self.message(Lang::Es))
     }
 }
+
+impl std::error::Error for Error {}
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Stop {

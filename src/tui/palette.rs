@@ -1,7 +1,5 @@
 //! The ctrl+p command palette.
 
-use std::sync::atomic::Ordering::Relaxed;
-
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Margin, Rect};
@@ -9,11 +7,11 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Clear;
 
-use crate::api;
+use crate::api::{self, Lang};
 
-use super::i18n::{ENGLISH, tr};
+use super::i18n::{lang, set_lang, tr};
 use super::settings::{load_settings, save_settings};
-use super::theme::{LIGHT, theme};
+use super::theme::{Appearance, appearance, set_appearance, theme};
 use super::widgets::{clip, panel};
 use super::{App, Hit, Tab};
 
@@ -64,10 +62,9 @@ impl App {
 
     /// The commands whose name matches what is typed in the palette: (command, name, key).
     pub(super) fn palette_commands(&self) -> Vec<(Command, String, &'static str)> {
-        let theme_name = if LIGHT.load(Relaxed) {
-            tr("Modo oscuro", "Dark mode")
-        } else {
-            tr("Modo claro", "Light mode")
+        let theme_name = match appearance() {
+            Appearance::Dark => tr("Modo claro", "Light mode"),
+            Appearance::Light => tr("Modo oscuro", "Dark mode"),
         };
         let all = [
             (
@@ -117,17 +114,20 @@ impl App {
                 s.tab = Tab::Stops;
             }
             Command::Theme => {
-                let light = !LIGHT.load(Relaxed);
-                LIGHT.store(light, Relaxed);
+                let appearance = appearance().toggled();
+                set_appearance(appearance);
                 let mut settings = load_settings();
-                settings.theme = Some(if light { "light" } else { "dark" }.to_owned());
+                settings.theme = Some(appearance);
                 save_settings(&settings);
             }
             Command::Language => {
-                let english = !ENGLISH.load(Relaxed);
-                ENGLISH.store(english, Relaxed);
+                let lang = match lang() {
+                    Lang::Es => Lang::En,
+                    Lang::En => Lang::Es,
+                };
+                set_lang(lang);
                 let mut settings = load_settings();
-                settings.lang = Some(if english { "en" } else { "es" }.to_owned());
+                settings.lang = Some(lang);
                 save_settings(&settings);
             }
             Command::Quit => return true,

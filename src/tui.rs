@@ -13,7 +13,6 @@ mod widgets;
 mod worker;
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{io, thread};
@@ -31,11 +30,11 @@ use ratatui::{DefaultTerminal, Frame};
 use crate::api::{self, Client, Stop};
 
 use self::bus::DOORS_OPEN;
-use self::i18n::{ENGLISH, tr};
+use self::i18n::{lang, set_lang, tr};
 use self::map::{Basemap, MapFrame, View};
 use self::palette::Palette;
-use self::settings::{load_favourites, load_settings, system_light, system_spanish};
-use self::theme::{LIGHT, theme};
+use self::settings::{load_favourites, load_settings, system_appearance, system_lang};
+use self::theme::{set_appearance, theme};
 use self::worker::{Shared, worker};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,18 +79,8 @@ struct App {
 
 pub fn run(client: Client) -> io::Result<()> {
     let settings = load_settings();
-    let english = match settings.lang.as_deref() {
-        Some("en") => true,
-        Some("es") => false,
-        _ => !system_spanish(),
-    };
-    ENGLISH.store(english, Relaxed);
-    let light = match settings.theme.as_deref() {
-        Some("light") => true,
-        Some("dark") => false,
-        _ => system_light(),
-    };
-    LIGHT.store(light, Relaxed);
+    set_lang(settings.lang.unwrap_or_else(system_lang));
+    set_appearance(settings.theme.unwrap_or_else(system_appearance));
     let favourites = load_favourites();
     let shared = Arc::new(Mutex::new(Shared {
         tab: if favourites.is_empty() {
@@ -284,7 +273,7 @@ impl App {
             Some(Hit::Palette),
         ));
         if let Some(error) = &s.error {
-            let error = error.message(ENGLISH.load(Relaxed));
+            let error = error.message(lang());
             bar.push((vec![format!(" {error}").fg(t.error)], None));
         }
         frame.render_widget(Block::new().style(Style::new().bg(t.surface)), footer);

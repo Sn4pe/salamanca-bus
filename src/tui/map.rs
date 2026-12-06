@@ -258,9 +258,16 @@ impl App {
         };
         self.map_frame = Some(self.draw_city(frame, map, block, city));
 
-        let Some(side) = side else { return };
+        if let Some(side) = side {
+            self.draw_lines(frame, side, s);
+        }
+    }
+
+    /// The lines with buses on the road, to follow one; the selected one stays in view.
+    fn draw_lines(&mut self, frame: &mut Frame, area: Rect, s: &Shared) {
+        let t = theme();
         let block = panel(tr("Líneas en servicio", "Lines running"), Focus::Idle);
-        let inner = block.inner(side);
+        let inner = block.inner(area);
         let on_road = lines_on_road(&s.positions);
         let mut entries = vec![(
             None,
@@ -300,7 +307,7 @@ impl App {
             rows.push(Line::from(vec![" ".into(), mark, name]));
             self.hits.push((rect, Hit::Line(line)));
         }
-        frame.render_widget(Paragraph::new(rows).block(block), side);
+        frame.render_widget(Paragraph::new(rows).block(block), area);
     }
 
     /// City map: roads and river, stop dots, highlighted stops, trails, then labels on top.

@@ -21,30 +21,7 @@ impl App {
     pub(super) fn draw_arrivals(&mut self, frame: &mut Frame, area: Rect, s: &Shared) {
         let t = theme();
         if s.favourites.is_empty() {
-            let (tab, enter) = ("tab".fg(t.accent).bold(), "enter".fg(t.accent).bold());
-            let how = vec![
-                tr("Pulsa ", "Press ").into(),
-                tab,
-                tr(
-                    " hasta «Paradas», busca una y pulsa ",
-                    " until «Stops», find one and press ",
-                )
-                .into(),
-                enter,
-                ".".into(),
-            ];
-            let help = vec![
-                Line::default(),
-                Line::from(tr(
-                    "Aún no has guardado ninguna parada.",
-                    "You have not saved any stop yet.",
-                ))
-                .bold()
-                .centered(),
-                Line::default(),
-                Line::from(how).fg(t.muted).centered(),
-            ];
-            return frame.render_widget(Paragraph::new(help), area);
+            return draw_no_favourites(frame, area);
         }
         let (cards, side) = with_side_panel(area);
         let now = api::now_epoch();
@@ -114,7 +91,14 @@ impl App {
             self.hits.push((rect, Hit::Favourite(i)));
         }
 
-        let Some(side) = side else { return };
+        if let Some(side) = side {
+            self.draw_coming(frame, side, s);
+        }
+    }
+
+    /// The selected stop and the buses on their way to it.
+    fn draw_coming(&self, frame: &mut Frame, area: Rect, s: &Shared) {
+        let t = theme();
         let Some(id) = s.favourites.get(self.selected) else {
             return;
         };
@@ -155,11 +139,40 @@ impl App {
         };
         self.draw_city(
             frame,
-            side,
+            area,
             panel(tr("Autobuses en camino", "Buses on their way"), Focus::Idle),
             city,
         );
     }
+}
+
+/// How to save a first stop.
+fn draw_no_favourites(frame: &mut Frame, area: Rect) {
+    let t = theme();
+    let (tab, enter) = ("tab".fg(t.accent).bold(), "enter".fg(t.accent).bold());
+    let how = vec![
+        tr("Pulsa ", "Press ").into(),
+        tab,
+        tr(
+            " hasta «Paradas», busca una y pulsa ",
+            " until «Stops», find one and press ",
+        )
+        .into(),
+        enter,
+        ".".into(),
+    ];
+    let help = vec![
+        Line::default(),
+        Line::from(tr(
+            "Aún no has guardado ninguna parada.",
+            "You have not saved any stop yet.",
+        ))
+        .bold()
+        .centered(),
+        Line::default(),
+        Line::from(how).fg(t.muted).centered(),
+    ];
+    frame.render_widget(Paragraph::new(help), area);
 }
 
 fn arrival_row(a: &Arrival, now: i64, width: usize) -> Line<'static> {

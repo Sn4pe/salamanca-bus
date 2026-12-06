@@ -206,6 +206,24 @@ impl App {
         let shared = self.shared.clone();
         let s = lock(&shared);
 
+        self.draw_header(frame, header.inner(padded), &s);
+        self.draw_footer(frame, footer, &s);
+
+        let body = body.inner(padded);
+        match s.tab {
+            Tab::Stops => self.draw_stops(frame, body, &s),
+            Tab::Arrivals => self.draw_arrivals(frame, body, &s),
+            Tab::Map => self.draw_map(frame, body, &s),
+        }
+        drop(s);
+        if self.palette.is_some() {
+            self.draw_palette(frame);
+        }
+    }
+
+    /// The name, the tabs, and how fresh the data is.
+    fn draw_header(&mut self, frame: &mut Frame, area: Rect, s: &Shared) {
+        let t = theme();
         let mut top = vec![(vec!["salbus".fg(t.primary).bold(), "   ".into()], None)];
         for (tab, name) in [
             (Tab::Stops, tr("Paradas", "Stops")),
@@ -222,8 +240,8 @@ impl App {
             top.push((vec![label], (tab != s.tab).then_some(Hit::Tab(tab))));
             top.push((vec![" ".into()], None));
         }
-        let top = self.buttons(header.inner(padded), top);
-        frame.render_widget(top, header.inner(padded));
+        let top = self.buttons(area, top);
+        frame.render_widget(top, area);
         let freshest = match s.tab {
             Tab::Stops => None,
             Tab::Arrivals => s.arrivals.values().map(|f| f.at).max(),
@@ -239,8 +257,12 @@ impl App {
             Some(_) => tr("● datos viejos", "● stale data").fg(t.warning),
             None => tr("○ cargando…", "○ loading…").fg(t.muted),
         };
-        frame.render_widget(Line::from(live).right_aligned(), header.inner(padded));
+        frame.render_widget(Line::from(live).right_aligned(), area);
+    }
 
+    /// The keys for the open tab, the palette, and the last error.
+    fn draw_footer(&mut self, frame: &mut Frame, area: Rect, s: &Shared) {
+        let t = theme();
         let hints: Vec<(&str, &str, KeyCode)> = match s.tab {
             Tab::Stops => vec![
                 ("↑↓", tr("elegir", "choose"), KeyCode::Down),
@@ -284,19 +306,8 @@ impl App {
             let error = error.message(lang());
             bar.push((vec![format!(" {error}").fg(t.error)], None));
         }
-        frame.render_widget(Block::new().style(Style::new().bg(t.surface)), footer);
-        let bar = self.buttons(footer.inner(Margin::new(1, 0)), bar);
-        frame.render_widget(bar, footer.inner(Margin::new(1, 0)));
-
-        let body = body.inner(padded);
-        match s.tab {
-            Tab::Stops => self.draw_stops(frame, body, &s),
-            Tab::Arrivals => self.draw_arrivals(frame, body, &s),
-            Tab::Map => self.draw_map(frame, body, &s),
-        }
-        drop(s);
-        if self.palette.is_some() {
-            self.draw_palette(frame);
-        }
+        frame.render_widget(Block::new().style(Style::new().bg(t.surface)), area);
+        let bar = self.buttons(area.inner(Margin::new(1, 0)), bar);
+        frame.render_widget(bar, area.inner(Margin::new(1, 0)));
     }
 }

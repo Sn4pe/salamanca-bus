@@ -6,7 +6,7 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, Paragraph};
 
-use crate::api;
+use crate::api::{self, Stop};
 
 use super::i18n::tr;
 use super::map::{City, Point, point};
@@ -41,44 +41,10 @@ impl App {
         ])
         .areas(left);
         if hero.height > 0 {
-            let mut art: Vec<Line> = WORDMARK
-                .iter()
-                .map(|row| Line::from(row.fg(t.primary).bold()))
-                .collect();
-            art.push(Line::default());
-            art.push(Line::from(
-                tr(
-                    "Autobuses urbanos de Salamanca, en vivo",
-                    "Salamanca city buses, live",
-                )
-                .fg(t.muted),
-            ));
-            frame.render_widget(Paragraph::new(art).centered(), hero);
-            let street = Rect {
-                y: hero.y + 6,
-                height: 8,
-                ..hero
-            };
-            self.draw_bus(frame, street);
+            self.draw_hero(frame, hero);
         }
 
-        let width = usize::from(left.width).saturating_sub(10).min(56);
-        let typed = if self.query.is_empty() {
-            format!(
-                " {:<width$}",
-                tr("nombre, calle o número", "name, street or number")
-            )
-            .fg(t.muted)
-        } else {
-            format!(" {:<width$}", format!("{}▏", self.query)).fg(t.fg)
-        };
-        frame.render_widget(
-            Line::from(vec![
-                format!("{:<9}", tr("Parada", "Stop")).fg(t.muted),
-                typed.bg(t.field),
-            ]),
-            input,
-        );
+        self.draw_query(frame, input);
 
         let found = api::search(&self.stops, &self.query);
         let help = format!(
@@ -129,21 +95,8 @@ impl App {
                 ),
                 " ".into(),
             ];
-            // Busy stops serve up to 13 lines: show what fits and count the rest.
-            let mut room = usize::from(left.width).saturating_sub(name_width + 14);
-            for (n, line) in stop.lines.iter().enumerate() {
-                // Coloured text, not filled badges: a wall of 300 filled badges glares.
-                let badge = Span::styled(
-                    format!(" {line:>2} "),
-                    Style::new().fg(line_colour(line)).bold(),
-                );
-                if badge.width() > room {
-                    cells.push(format!(" +{}", stop.lines.len() - n).fg(t.muted));
-                    break;
-                }
-                room -= badge.width();
-                cells.push(badge);
-            }
+            let room = usize::from(left.width).saturating_sub(name_width + 14);
+            cells.extend(line_numbers(&stop.lines, room));
             Line::from(cells)
         });
         let rows = found.len();
@@ -162,14 +115,67 @@ impl App {
             self.hits.push((rect, Hit::Result(first + row)));
         }
 
-        let Some(side) = side else { return };
-        let stop = self.results.selected().and_then(|i| found.get(i));
+        if let Some(side) = side {
+            let stop = self.results.selected().and_then(|i| found.get(i)).copied();
+            self.draw_stop_map(frame, side, stop);
+        }
+    }
+
+    /// What is typed so far, or a hint of what can be typed.
+    fn draw_query(&self, frame: &mut Frame, area: Rect) {
+        let t = theme();
+        let width = usize::from(area.width).saturating_sub(10).min(56);
+        let typed = if self.query.is_empty() {
+            format!(
+                " {:<width$}",
+                tr("nombre, calle o número", "name, street or number")
+            )
+            .fg(t.muted)
+        } else {
+            format!(" {:<width$}", format!("{}▏", self.query)).fg(t.fg)
+        };
+        frame.render_widget(
+            Line::from(vec![
+                format!("{:<9}", tr("Parada", "Stop")).fg(t.muted),
+                typed.bg(t.field),
+            ]),
+            area,
+        );
+    }
+
+    /// The wordmark, the tagline and the bus pulling in.
+    fn draw_hero(&mut self, frame: &mut Frame, hero: Rect) {
+        let t = theme();
+        let mut art: Vec<Line> = WORDMARK
+            .iter()
+            .map(|row| Line::from(row.fg(t.primary).bold()))
+            .collect();
+        art.push(Line::default());
+        art.push(Line::from(
+            tr(
+                "Autobuses urbanos de Salamanca, en vivo",
+                "Salamanca city buses, live",
+            )
+            .fg(t.muted),
+        ));
+        frame.render_widget(Paragraph::new(art).centered(), hero);
+        let street = Rect {
+            y: hero.y + 6,
+            height: 8,
+            ..hero
+        };
+        self.draw_bus(frame, street);
+    }
+
+    /// Every stop, with the chosen one marked.
+    fn draw_stop_map(&self, frame: &mut Frame, area: Rect, stop: Option<&Stop>) {
+        let t = theme();
         let everything: Vec<Point> = self.stops.iter().filter_map(point).collect();
         let title = stop.map_or(tr("Mapa", "Map").to_owned(), |stop| {
             format!("{} · {}", stop.id, stop.name)
         });
         let labels = stop
-            .and_then(|stop| point(stop))
+            .and_then(point)
             .map(|p| (p, "◉".fg(t.accent).bold()))
             .into_iter()
             .collect();
@@ -179,6 +185,27 @@ impl App {
             labels,
             ..City::default()
         };
-        self.draw_city(frame, side, panel(&title, Focus::Idle), city);
+        self.draw_city(frame, area, panel(&title, Focus::Idle), city);
     }
+}
+
+/// A stop's line numbers in their colours, as many as fit in `room`, then a count of the rest.
+fn line_numbers(lines: &[String], room: usize) -> Vec<Span<'static>> {
+    let t = theme();
+    let mut room = room;
+    let mut cells = vec![];
+    for (n, line) in lines.iter().enumerate() {
+        // Coloured text, not filled badges: a wall of 300 filled badges glares.
+        let badge = Span::styled(
+            format!(" {line:>2} "),
+            Style::new().fg(line_colour(line)).bold(),
+        );
+        if badge.width() > room {
+            cells.push(format!(" +{}", lines.len() - n).fg(t.muted));
+            break;
+        }
+        room -= badge.width();
+        cells.push(badge);
+    }
+    cells
 }

@@ -85,7 +85,8 @@ pub struct Line {
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Vehicle {
-    pub vehicle: String,
+    #[serde(rename = "vehicle")]
+    pub id: String,
     pub line: String,
     pub line_name: String,
     pub lat: f64,
@@ -207,7 +208,7 @@ impl Client {
             .filter_map(|v| {
                 let (lat, lon) = (number(v, "latitude")?, number(v, "longitude")?);
                 (lat != 0.0 && lon != 0.0).then(|| Vehicle {
-                    vehicle: text(v, "vehicleId"),
+                    id: text(v, "vehicleId"),
                     line: text(v, "lineCode"),
                     line_name: text(v, "lineName"),
                     lat,
@@ -217,7 +218,7 @@ impl Client {
                 })
             })
             .collect();
-        vehicles.sort_by_key(|v| (numeric(&v.line), numeric(&v.vehicle)));
+        vehicles.sort_by_key(|v| (numeric(&v.line), numeric(&v.id)));
         Ok(vehicles)
     }
 
@@ -296,7 +297,8 @@ fn parse_arrivals(items: &[Value], now: i64) -> Vec<Arrival> {
 }
 
 pub fn minutes_until(epoch: i64, now: i64) -> i64 {
-    (((epoch - now) as f64) / 60.0).round().max(0.0) as i64
+    // Nearest whole minute, halves up; a bus already due is 0.
+    (epoch - now).max(0).saturating_add(30) / 60
 }
 
 /// Stops whose id or name contains every word of the query, accents and case ignored.
@@ -404,13 +406,11 @@ fn number(v: &Value, key: &str) -> Option<f64> {
 }
 
 fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    v.as_array().map_or_else(Vec::new, |a| {
+        a.iter()
+            .filter_map(|x| x.as_str().map(str::to_owned))
+            .collect()
+    })
 }
 
 /// Sort key so "10" follows "9"; non-numeric ids go last.
@@ -421,7 +421,8 @@ pub fn numeric(id: &str) -> u64 {
 pub fn now_epoch() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
         .unwrap_or(0)
 }
 
@@ -482,6 +483,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn vehicle_json_keeps_its_field_names() {
+        let bus = Vehicle {
+            id: "1234".to_owned(),
+            line: "4".to_owned(),
+            line_name: "Línea 4".to_owned(),
+            lat: 40.96,
+            lon: -5.66,
+            bearing: None,
+            speed: None,
+        };
+        let json = serde_json::to_value(&bus).unwrap();
+        assert_eq!(json["vehicle"], "1234");
+        assert!(json.get("id").is_none());
+    }
+
+    #[test]
     fn time_round_trips() {
         assert_eq!(epoch("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(epoch("2026-11-20T21:20:07+01:00"), Some(1_795_206_007));
@@ -527,8 +544,8 @@ mod tests {
         assert_eq!(search(&stops, "MADROÑOS")[0].id, "1");
         assert_eq!(search(&stops, "109")[0].id, "109");
         assert_eq!(search(&stops, "paseo madronos")[0].id, "1");
-        assert!(!search(&stops, "plaza españa").is_empty());
-        assert!(!search(&stops, "avenida lasalle").is_empty());
+        assert_ne!(search(&stops, "plaza españa").len(), 0);
+        assert_ne!(search(&stops, "avenida lasalle").len(), 0);
         assert_eq!(fix_roman("Guardia Civil, 3"), "Guardia Civil, 3");
         assert_eq!(metres("1,2 km"), Some(1200.0));
         assert_eq!(

@@ -37,6 +37,11 @@ pub(super) fn panel(title: &str, focus: Focus) -> Block<'static> {
         .title(Span::from(format!(" {title} ")).fg(text).bold())
 }
 
+/// A count of cells as a terminal coordinate, capped at the largest one.
+pub(super) fn cells(n: usize) -> u16 {
+    u16::try_from(n).unwrap_or(u16::MAX)
+}
+
 pub(super) fn with_side_panel(area: Rect) -> (Rect, Option<Rect>) {
     if area.width < WIDE {
         return (area, None);

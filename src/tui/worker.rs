@@ -68,9 +68,9 @@ pub(super) fn worker(client: &Client, shared: &Mutex<Shared>) {
             client.positions().map(|vehicles| {
                 let mut s = lock(shared);
                 s.trails
-                    .retain(|id, _| vehicles.iter().any(|v| v.vehicle == *id));
+                    .retain(|id, _| vehicles.iter().any(|v| v.id == *id));
                 for v in &vehicles {
-                    let trail = s.trails.entry(v.vehicle.clone()).or_default();
+                    let trail = s.trails.entry(v.id.clone()).or_default();
                     if trail.last() != Some(&(v.lon, v.lat)) {
                         trail.push((v.lon, v.lat));
                     }

@@ -11,7 +11,7 @@ use crate::api::{self, Stop};
 use super::i18n::tr;
 use super::map::{City, Point, point};
 use super::theme::{line_colour, theme};
-use super::widgets::{Focus, clip, panel, with_side_panel};
+use super::widgets::{Focus, cells, clip, panel, with_side_panel};
 use super::worker::Shared;
 use super::{App, Hit};
 
@@ -63,7 +63,7 @@ impl App {
         let chosen = self.results.selected();
         let items = found.iter().enumerate().map(|(i, stop)| {
             let row = Rect {
-                y: list.y + i.saturating_sub(first) as u16,
+                y: list.y + cells(i.saturating_sub(first)),
                 height: 1,
                 ..list
             };
@@ -108,7 +108,7 @@ impl App {
         let first = self.results.offset();
         for row in 0..usize::from(list.height).min(rows.saturating_sub(first)) {
             let rect = Rect {
-                y: list.y + row as u16,
+                y: list.y + cells(row),
                 height: 1,
                 ..list
             };
@@ -185,7 +185,7 @@ impl App {
             labels,
             ..City::default()
         };
-        self.draw_city(frame, area, panel(&title, Focus::Idle), city);
+        self.draw_city(frame, area, panel(&title, Focus::Idle), &city);
     }
 }
 

@@ -9,6 +9,7 @@ use ratatui::text::Line;
 
 use super::App;
 use super::theme::{rgb, theme};
+use super::widgets::cells;
 
 /// Pixel art, two pixels per cell, palette in `sprite_colour`; the bus faces the stop sign.
 const BUS: [&str; 14] = [
@@ -44,6 +45,10 @@ impl App {
         let parked = ((i32::from(area.width) - SCENE_WIDTH) / 2).max(0);
         let left = 1.0 - (since.as_secs_f64() / DRIVE.as_secs_f64()).min(1.0);
         // Out of sight at first, braking as it nears the sign.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "within the bus's width plus the screen's"
+        )]
         let x = parked - (f64::from(parked + BUS_WIDTH) * left.powi(3)).round() as i32;
         let spoke = x.rem_euclid(4) as usize;
         let doors = if since >= DOORS_OPEN {
@@ -77,8 +82,8 @@ fn draw_sprite(
     for (row, pair) in sprite.chunks(2).enumerate() {
         let (top, bottom) = (pair[0].as_bytes(), pair[1].as_bytes());
         for col in 0..top.len() {
-            let on_screen = i32::from(area.x) + x + col as i32;
-            let (Ok(sx), sy) = (u16::try_from(on_screen), area.y + row as u16) else {
+            let on_screen = i32::from(area.x) + x + i32::from(cells(col));
+            let (Ok(sx), sy) = (u16::try_from(on_screen), area.y + cells(row)) else {
                 continue;
             };
             if !area.contains(Position::new(sx, sy)) {

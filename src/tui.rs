@@ -36,6 +36,7 @@ use self::map::{Basemap, MapFrame, View};
 use self::palette::Palette;
 use self::settings::{load_favourites, load_settings, system_appearance, system_lang};
 use self::theme::{set_appearance, theme};
+use self::widgets::cells;
 use self::worker::{Shared, lock, worker};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -167,7 +168,7 @@ impl App {
         let mut x = area.x;
         let mut line = vec![];
         for (spans, hit) in items {
-            let width = spans.iter().map(Span::width).sum::<usize>() as u16;
+            let width = cells(spans.iter().map(Span::width).sum());
             let rect = Rect {
                 x,
                 width,

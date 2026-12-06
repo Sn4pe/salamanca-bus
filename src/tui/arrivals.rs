@@ -11,7 +11,7 @@ use crate::api::{self, Arrival};
 use super::i18n::{ago, tr};
 use super::map::{City, Point, point};
 use super::theme::{line_colour, theme};
-use super::widgets::{Focus, badge, clip, panel, with_side_panel};
+use super::widgets::{Focus, badge, cells, clip, panel, with_side_panel};
 use super::worker::Shared;
 use super::{App, Hit};
 
@@ -31,7 +31,7 @@ impl App {
                 .arrivals
                 .get(id)
                 .map_or(1, |f| f.arrivals.len().clamp(1, ARRIVALS_SHOWN));
-            rows as u16 + 2
+            cells(rows) + 2
         };
 
         // Start at the first card that still leaves the selected one fully visible.
@@ -108,17 +108,13 @@ impl App {
             .find(|stop| stop.id == *id)
             .and_then(point);
         // The arrivals already say where each bus is: no extra request for this map.
-        let coming: Vec<(Point, &Arrival)> = s
-            .arrivals
-            .get(id)
-            .map(|f| {
-                f.arrivals
-                    .iter()
-                    .take(ARRIVALS_SHOWN)
-                    .filter_map(|a| Some(((a.lon?, a.lat?), a)))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let coming: Vec<(Point, &Arrival)> = s.arrivals.get(id).map_or_else(Vec::new, |f| {
+            f.arrivals
+                .iter()
+                .take(ARRIVALS_SHOWN)
+                .filter_map(|a| Some(((a.lon?, a.lat?), a)))
+                .collect()
+        });
         let focus: Vec<Point> = here
             .into_iter()
             .chain(coming.iter().map(|(p, _)| *p))
@@ -141,7 +137,7 @@ impl App {
             frame,
             area,
             panel(tr("Autobuses en camino", "Buses on their way"), Focus::Idle),
-            city,
+            &city,
         );
     }
 }
@@ -188,7 +184,9 @@ fn arrival_row(a: &Arrival, now: i64, width: usize) -> Line<'static> {
         None => ("?".to_owned(), t.muted),
     };
     // Fills up as the bus gets closer; empty at 20 minutes or more.
-    let left = minutes.map_or(BAR_MINUTES, |m| (m as usize).min(BAR_MINUTES));
+    let left = minutes
+        .and_then(|m| usize::try_from(m).ok())
+        .map_or(BAR_MINUTES, |m| m.min(BAR_MINUTES));
     let filled = BAR - left * BAR / BAR_MINUTES;
     let clock = a
         .expected

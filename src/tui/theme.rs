@@ -116,13 +116,13 @@ fn nearest_256(r: u8, g: u8, b: u8) -> Color {
     // The 256 palette has a 6x6x6 cube and a 24-step grey ramp: take whichever lands closer.
     const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
     let step = |v: u8| {
-        (0..6)
-            .min_by_key(|&i| v.abs_diff(STEPS[i]))
+        (0..6u8)
+            .min_by_key(|&i| v.abs_diff(STEPS[usize::from(i)]))
             .expect("six steps")
     };
     let (cr, cg, cb) = (step(r), step(g), step(b));
     let grey = ((u16::from(r) + u16::from(g) + u16::from(b)) / 3).saturating_sub(3) / 10;
-    let grey = grey.min(23) as u8;
+    let grey = u8::try_from(grey.min(23)).expect("23 fits in a byte");
     let off = |to: [u8; 3]| -> u32 {
         [r, g, b]
             .iter()
@@ -130,10 +130,10 @@ fn nearest_256(r: u8, g: u8, b: u8) -> Color {
             .map(|(v, t)| u32::from(v.abs_diff(t)).pow(2))
             .sum()
     };
-    if off([8 + 10 * grey; 3]) < off([STEPS[cr], STEPS[cg], STEPS[cb]]) {
+    if off([8 + 10 * grey; 3]) < off([cr, cg, cb].map(|i| STEPS[usize::from(i)])) {
         Color::Indexed(232 + grey)
     } else {
-        Color::Indexed((16 + 36 * cr + 6 * cg + cb) as u8)
+        Color::Indexed(16 + 36 * cr + 6 * cg + cb)
     }
 }
 

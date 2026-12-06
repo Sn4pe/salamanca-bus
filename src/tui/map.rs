@@ -13,7 +13,7 @@ use crate::api::{self, Stop, Vehicle};
 
 use super::i18n::{ago, tr};
 use super::theme::{line_colour, theme};
-use super::widgets::{Focus, badge, clip, panel};
+use super::widgets::{Focus, badge, cells, clip, panel};
 use super::worker::Shared;
 use super::{App, Hit};
 
@@ -125,8 +125,8 @@ impl MapFrame {
     pub(super) fn view(self) -> View {
         View {
             centre: (
-                (self.lon[0] + self.lon[1]) / 2.0,
-                (self.lat[0] + self.lat[1]) / 2.0,
+                f64::midpoint(self.lon[0], self.lon[1]),
+                f64::midpoint(self.lat[0], self.lat[1]),
             ),
             height: self.lat[1] - self.lat[0],
         }
@@ -166,8 +166,8 @@ pub(super) struct City<'a> {
 impl App {
     pub(super) fn draw_map(&mut self, frame: &mut Frame, area: Rect, s: &Shared) {
         let t = theme();
-        let on_line = |line: &str| self.line.as_deref().is_none_or(|l| l == line);
-        let vehicles: Vec<&Vehicle> = s.positions.iter().filter(|v| on_line(&v.line)).collect();
+        let followed = |line: &str| self.line.as_deref().is_none_or(|l| l == line);
+        let vehicles: Vec<&Vehicle> = s.positions.iter().filter(|v| followed(&v.line)).collect();
         let everything: Vec<Point> = self.stops.iter().filter_map(point).collect();
         let of_line: Vec<Point> = match &self.line {
             Some(line) => self
@@ -183,7 +183,7 @@ impl App {
         let trails = vehicles
             .iter()
             .filter(|_| self.line.is_some())
-            .filter_map(|v| Some((s.trails.get(&v.vehicle)?.as_slice(), line_colour(&v.line))))
+            .filter_map(|v| Some((s.trails.get(&v.id)?.as_slice(), line_colour(&v.line))))
             .collect();
         let mut labels: Vec<(Point, Span)> = self
             .stops
@@ -256,7 +256,7 @@ impl App {
             trails,
             labels,
         };
-        self.map_frame = Some(self.draw_city(frame, map, block, city));
+        self.map_frame = Some(self.draw_city(frame, map, block, &city));
 
         if let Some(side) = side {
             self.draw_lines(frame, side, s);
@@ -288,7 +288,7 @@ impl App {
         let mut rows = vec![];
         for (i, (line, mark, name, buses)) in entries.into_iter().enumerate().skip(scroll) {
             let rect = Rect {
-                y: inner.y + (i - scroll) as u16,
+                y: inner.y + cells(i - scroll),
                 height: 1,
                 ..inner
             };
@@ -316,7 +316,7 @@ impl App {
         frame: &mut Frame,
         area: Rect,
         block: Block,
-        city: City,
+        city: &City,
     ) -> MapFrame {
         let t = theme();
         let inner = block.inner(area);
@@ -378,11 +378,11 @@ impl App {
                 for place in places {
                     let name = tr(place.es, place.en);
                     let (lon, lat) = place.at;
-                    let shift = cell * (name.chars().count() as f64) / 2.0;
+                    let shift = cell * f64::from(cells(name.chars().count())) / 2.0;
                     ctx.print(lon - shift, lat, name.fg(t.stop).italic());
                 }
                 for ((lon, lat), label) in &city.labels {
-                    let shift = cell * (label.width().saturating_sub(1) as f64) / 2.0;
+                    let shift = cell * f64::from(cells(label.width().saturating_sub(1))) / 2.0;
                     ctx.print(lon - shift, *lat, label.clone());
                 }
             });
@@ -424,7 +424,13 @@ fn heading(v: &Vehicle) -> &'static str {
     const ARROWS: [&str; 8] = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
     match (v.bearing, v.speed) {
         (Some(bearing), Some(speed)) if speed > 0.0 => {
-            ARROWS[(((bearing + 22.5) / 45.0) as usize) % 8]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "an eighth of a turn; bearings run 0 to 360"
+            )]
+            let eighth = ((bearing + 22.5) / 45.0) as usize;
+            ARROWS[eighth % 8]
         }
         _ => "●",
     }
@@ -464,7 +470,7 @@ fn fit(points: &[Point], area: Rect) -> ([f64; 2], [f64; 2]) {
     let (mid_lon, mid_lat) = if points.is_empty() {
         CENTRE
     } else {
-        ((west + east) / 2.0, (south + north) / 2.0)
+        (f64::midpoint(west, east), f64::midpoint(south, north))
     };
     let shrink = mid_lat.to_radians().cos(); // a degree of longitude is shorter than one of latitude
     let mut width = ((east - west) * shrink).max(MIN_SPAN) * 1.12;

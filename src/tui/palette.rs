@@ -14,7 +14,7 @@ use crate::api::{self, Lang};
 use super::i18n::{lang, set_lang, tr};
 use super::settings::{load_settings, save_settings};
 use super::theme::{Appearance, appearance, set_appearance, theme};
-use super::widgets::{Focus, clip, panel};
+use super::widgets::{Focus, cells, clip, panel};
 use super::worker::lock;
 use super::{App, Hit, Tab};
 
@@ -154,7 +154,7 @@ impl App {
         p.selected = p.selected.min(found.len().saturating_sub(1));
         let screen = frame.area();
         let width = screen.width.saturating_sub(4).min(56);
-        let height = (found.len().max(1) as u16 + 4).min(screen.height.saturating_sub(2));
+        let height = (cells(found.len().max(1)) + 4).min(screen.height.saturating_sub(2));
         let area = Rect {
             x: screen.x + (screen.width - width) / 2,
             y: screen.y + (screen.height - height) / 3,
@@ -187,7 +187,7 @@ impl App {
         for (i, command) in found.iter().enumerate() {
             let (name, key) = (command.name(), command.key());
             let row = Rect {
-                y: inner.y + 2 + i as u16,
+                y: inner.y + 2 + cells(i),
                 height: 1,
                 ..inner
             };

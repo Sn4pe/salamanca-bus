@@ -171,7 +171,7 @@ impl App {
                 self.selected = (self.selected + 1).min(s.favourites.len().saturating_sub(1));
             }
             (Tab::Arrivals, KeyCode::Up | KeyCode::Char('k')) => {
-                self.selected = self.selected.saturating_sub(1)
+                self.selected = self.selected.saturating_sub(1);
             }
             (Tab::Arrivals, KeyCode::Char('d') | KeyCode::Delete)
                 if self.selected < s.favourites.len() =>
@@ -228,7 +228,7 @@ impl App {
             Step::Next => 1,
             Step::Previous => options.len() - 1,
         };
-        self.line = options[(at + step) % options.len()].clone();
+        self.line.clone_from(&options[(at + step) % options.len()]);
         self.view = None;
     }
 

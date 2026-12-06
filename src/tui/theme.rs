@@ -1,0 +1,136 @@
+//! Colours: the dark and light themes, and one hue per bus line.
+
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+use ratatui::style::Color;
+
+/// Own background, so it looks the same on any terminal theme; blues from the operator's site.
+pub(super) struct Theme {
+    pub(super) bg: Color,
+    pub(super) surface: Color,
+    pub(super) panel: Color,
+    pub(super) field: Color,
+    pub(super) fg: Color,
+    pub(super) muted: Color,
+    pub(super) primary: Color,
+    pub(super) accent: Color,
+    pub(super) success: Color,
+    pub(super) warning: Color,
+    pub(super) error: Color,
+    pub(super) river: Color,
+    pub(super) road: Color,
+    pub(super) road_minor: Color,
+    pub(super) stop: Color,
+}
+
+static TRUECOLOR: LazyLock<bool> = LazyLock::new(|| {
+    std::env::var("COLORTERM").is_ok_and(|v| v.contains("truecolor") || v.contains("24bit"))
+});
+pub(super) static LIGHT: AtomicBool = AtomicBool::new(false);
+
+static DARK_THEME: LazyLock<Theme> = LazyLock::new(|| Theme {
+    bg: rgb(0x0c111d),
+    surface: rgb(0x141b2c),
+    panel: rgb(0x1e2941),
+    field: rgb(0x1a2b4b),
+    fg: rgb(0xe4e9f2),
+    muted: rgb(0x8d97ab),
+    primary: rgb(0x3f9de3), // the site's button blue, a touch softer
+    accent: rgb(0x9dcff5),
+    success: rgb(0x8fc48a),
+    warning: rgb(0xe0b25c),
+    error: rgb(0xe0675c),
+    river: rgb(0x2f6ea8),
+    road: rgb(0x3b4459),
+    road_minor: rgb(0x252d3f),
+    stop: rgb(0x65708a),
+});
+
+static LIGHT_THEME: LazyLock<Theme> = LazyLock::new(|| Theme {
+    bg: rgb(0xf4f7fb),
+    surface: rgb(0xe9eef6),
+    panel: rgb(0xd6e0ee),
+    // Not lighter: in 256 colours it would land on the same grey as `panel`.
+    field: rgb(0xcfdcef),
+    fg: rgb(0x1b2333),
+    muted: rgb(0x5f6b80),
+    primary: rgb(0x1a73c2),
+    accent: rgb(0x0d4f8f),
+    success: rgb(0x2e6b34),
+    warning: rgb(0x8f5300),
+    error: rgb(0xb3261e),
+    river: rgb(0x5a9bd8),
+    road: rgb(0xb3bccb),
+    road_minor: rgb(0xd3dae5),
+    stop: rgb(0x8a94a8),
+});
+
+pub(super) fn theme() -> &'static Theme {
+    if LIGHT.load(Relaxed) {
+        &LIGHT_THEME
+    } else {
+        &DARK_THEME
+    }
+}
+
+pub(super) fn rgb(hex: u32) -> Color {
+    colour(hex, *TRUECOLOR)
+}
+
+/// 24-bit colour where the terminal says it has it, else the nearest of the 256.
+fn colour(hex: u32, truecolor: bool) -> Color {
+    let [_, r, g, b] = hex.to_be_bytes();
+    if truecolor {
+        return Color::Rgb(r, g, b);
+    }
+    // The 256 palette has a 6x6x6 cube and a 24-step grey ramp: take whichever lands closer.
+    const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let step = |v: u8| (0..6).min_by_key(|&i| v.abs_diff(STEPS[i])).unwrap();
+    let (cr, cg, cb) = (step(r), step(g), step(b));
+    let grey = ((u16::from(r) + u16::from(g) + u16::from(b)) / 3).saturating_sub(3) / 10;
+    let grey = grey.min(23) as u8;
+    let off = |to: [u8; 3]| -> u32 {
+        [r, g, b]
+            .iter()
+            .zip(to)
+            .map(|(v, t)| u32::from(v.abs_diff(t)).pow(2))
+            .sum()
+    };
+    if off([8 + 10 * grey; 3]) < off([STEPS[cr], STEPS[cg], STEPS[cb]]) {
+        Color::Indexed(232 + grey)
+    } else {
+        Color::Indexed((16 + 36 * cr + 6 * cg + cb) as u8)
+    }
+}
+
+/// Muted hue per line: the operator's all-blue scheme is too close to tell lines apart.
+pub(super) fn line_colour(line: &str) -> Color {
+    let hex = match line {
+        "1" => 0xd9665b,
+        "2" => 0xe0935a,
+        "3" => 0xdcc060,
+        "4" => 0xa8c95f,
+        "5" => 0x63b06a,
+        "6" => 0x5bbf9f,
+        "7" => 0x5fc8d2,
+        "8" => 0x62a3db,
+        "9" => 0x6f8be0,
+        "10" | "28" => 0x9a8ae0,
+        "11" => 0xbb7fd4,
+        "12" => 0xd97fb0,
+        "13" | "26" => 0xb98a6a,
+        "14" => 0xa3a36b,
+        "15" => 0xc9c4ba,
+        "91" => 0x7f86b8,
+        "92" => 0x9a80ac,
+        _ => 0x8f8a80,
+    };
+    if !LIGHT.load(Relaxed) {
+        return rgb(hex);
+    }
+    // The same hues, darkened to read on a light background.
+    let [_, r, g, b] = hex.to_be_bytes();
+    let dark = |v: u8| u32::from(v) * 7 / 10;
+    rgb(dark(r) << 16 | dark(g) << 8 | dark(b))
+}

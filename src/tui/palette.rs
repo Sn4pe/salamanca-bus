@@ -1,0 +1,199 @@
+//! The ctrl+p command palette.
+
+use std::sync::atomic::Ordering::Relaxed;
+
+use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
+use ratatui::layout::{Margin, Rect};
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Clear;
+
+use crate::api;
+
+use super::i18n::{ENGLISH, tr};
+use super::settings::{load_settings, save_settings};
+use super::theme::{LIGHT, theme};
+use super::widgets::{clip, panel};
+use super::{App, Hit, Tab};
+
+#[derive(Clone, Copy)]
+pub(super) enum Command {
+    Go(Tab),
+    Refresh,
+    Replay,
+    Theme,
+    Language,
+    Quit,
+}
+
+#[derive(Default)]
+pub(super) struct Palette {
+    query: String,
+    selected: usize,
+}
+
+impl App {
+    /// Returns true to quit.
+    pub(super) fn on_palette_key(&mut self, code: KeyCode) -> bool {
+        let found = self.palette_commands();
+        let Some(p) = self.palette.as_mut() else {
+            return false;
+        };
+        match code {
+            KeyCode::Esc => self.palette = None,
+            KeyCode::Down => p.selected = (p.selected + 1).min(found.len().saturating_sub(1)),
+            KeyCode::Up => p.selected = p.selected.saturating_sub(1),
+            KeyCode::Backspace => {
+                p.query.pop();
+                p.selected = 0;
+            }
+            KeyCode::Char(c) => {
+                p.query.push(c);
+                p.selected = 0;
+            }
+            KeyCode::Enter => {
+                let chosen = found.get(p.selected).map(|&(c, ..)| c);
+                self.palette = None;
+                return chosen.is_some_and(|c| self.run(c));
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// The commands whose name matches what is typed in the palette: (command, name, key).
+    pub(super) fn palette_commands(&self) -> Vec<(Command, String, &'static str)> {
+        let theme_name = if LIGHT.load(Relaxed) {
+            tr("Modo oscuro", "Dark mode")
+        } else {
+            tr("Modo claro", "Light mode")
+        };
+        let all = [
+            (
+                Command::Go(Tab::Stops),
+                tr("Ir a Paradas", "Go to Stops"),
+                "",
+            ),
+            (
+                Command::Go(Tab::Arrivals),
+                tr("Ir a Llegadas", "Go to Arrivals"),
+                "",
+            ),
+            (Command::Go(Tab::Map), tr("Ir al Mapa", "Go to Map"), ""),
+            (Command::Refresh, tr("Actualizar ahora", "Refresh now"), "r"),
+            (
+                Command::Replay,
+                tr("Ver llegar el autobús", "Watch the bus pull in"),
+                "",
+            ),
+            (Command::Theme, theme_name, ""),
+            (
+                Command::Language,
+                tr("English (cambiar idioma)", "Español (change language)"),
+                "",
+            ),
+            (Command::Quit, tr("Salir", "Quit"), "q"),
+        ];
+        let query = self
+            .palette
+            .as_ref()
+            .map_or(String::new(), |p| api::fold(&p.query));
+        all.into_iter()
+            .filter(|(_, name, _)| api::fold(name).contains(&query))
+            .map(|(c, name, key)| (c, name.to_owned(), key))
+            .collect()
+    }
+
+    /// Returns true to quit.
+    pub(super) fn run(&mut self, command: Command) -> bool {
+        let mut s = self.shared.lock().unwrap();
+        match command {
+            Command::Go(tab) => s.tab = tab,
+            Command::Refresh => s.refresh = true,
+            Command::Replay => {
+                self.query.clear();
+                self.bus_since = None;
+                s.tab = Tab::Stops;
+            }
+            Command::Theme => {
+                let light = !LIGHT.load(Relaxed);
+                LIGHT.store(light, Relaxed);
+                let mut settings = load_settings();
+                settings.theme = Some(if light { "light" } else { "dark" }.to_owned());
+                save_settings(&settings);
+            }
+            Command::Language => {
+                let english = !ENGLISH.load(Relaxed);
+                ENGLISH.store(english, Relaxed);
+                let mut settings = load_settings();
+                settings.lang = Some(if english { "en" } else { "es" }.to_owned());
+                save_settings(&settings);
+            }
+            Command::Quit => return true,
+        }
+        false
+    }
+
+    /// A box over the middle of the screen: what is typed, then the matching commands.
+    pub(super) fn draw_palette(&mut self, frame: &mut Frame) {
+        let t = theme();
+        let found = self.palette_commands();
+        let Some(p) = self.palette.as_mut() else {
+            return;
+        };
+        p.selected = p.selected.min(found.len().saturating_sub(1));
+        let screen = frame.area();
+        let width = screen.width.saturating_sub(4).min(56);
+        let height = (found.len().max(1) as u16 + 4).min(screen.height.saturating_sub(2));
+        let area = Rect {
+            x: screen.x + (screen.width - width) / 2,
+            y: screen.y + (screen.height - height) / 3,
+            width,
+            height,
+        };
+        frame.render_widget(Clear, area);
+        let block = panel(tr("Comandos", "Commands"), true).title_top(
+            Line::from(tr("esc cerrar ", "esc close "))
+                .fg(t.muted)
+                .right_aligned(),
+        );
+        let inner = block.inner(area).inner(Margin::new(1, 0));
+        frame.render_widget(block, area);
+        let typed = format!("› {}▏", p.query);
+        let input = Rect { height: 1, ..inner };
+        frame.render_widget(Line::from(typed.fg(t.fg)).bg(t.field), input);
+        let selected = p.selected;
+        if found.is_empty() {
+            let none = Rect {
+                y: inner.y + 2,
+                height: 1,
+                ..inner
+            };
+            frame.render_widget(
+                Line::from(tr("Ningún comando casa", "No matching command").fg(t.muted)),
+                none,
+            );
+        }
+        for (i, (_, name, key)) in found.iter().enumerate() {
+            let row = Rect {
+                y: inner.y + 2 + i as u16,
+                height: 1,
+                ..inner
+            };
+            if row.bottom() > inner.bottom() {
+                break;
+            }
+            let hot = self.mouse.is_some_and(|at| row.contains(at));
+            let style = match (i == selected, hot) {
+                (true, _) => Style::new().fg(t.bg).bg(t.primary).bold(),
+                (false, true) => Style::new().fg(t.fg).bg(t.surface),
+                (false, false) => Style::new().fg(t.fg),
+            };
+            let room = usize::from(row.width).saturating_sub(key.chars().count() + 2);
+            let text = format!(" {:<room$}{key} ", clip(name, room));
+            frame.render_widget(Line::from(Span::styled(text, style)), row);
+            self.hits.push((row, Hit::Command(i)));
+        }
+    }
+}

@@ -102,19 +102,24 @@ pub(super) fn theme() -> &'static Theme {
     }
 }
 
+/// 24-bit colour where the terminal says it has it, else the nearest of the 256.
 pub(super) fn rgb(hex: u32) -> Color {
-    colour(hex, *TRUECOLOR)
+    let [_, r, g, b] = hex.to_be_bytes();
+    if *TRUECOLOR {
+        Color::Rgb(r, g, b)
+    } else {
+        nearest_256(r, g, b)
+    }
 }
 
-/// 24-bit colour where the terminal says it has it, else the nearest of the 256.
-fn colour(hex: u32, truecolor: bool) -> Color {
-    let [_, r, g, b] = hex.to_be_bytes();
-    if truecolor {
-        return Color::Rgb(r, g, b);
-    }
+fn nearest_256(r: u8, g: u8, b: u8) -> Color {
     // The 256 palette has a 6x6x6 cube and a 24-step grey ramp: take whichever lands closer.
     const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-    let step = |v: u8| (0..6).min_by_key(|&i| v.abs_diff(STEPS[i])).unwrap();
+    let step = |v: u8| {
+        (0..6)
+            .min_by_key(|&i| v.abs_diff(STEPS[i]))
+            .expect("six steps")
+    };
     let (cr, cg, cb) = (step(r), step(g), step(b));
     let grey = ((u16::from(r) + u16::from(g) + u16::from(b)) / 3).saturating_sub(3) / 10;
     let grey = grey.min(23) as u8;

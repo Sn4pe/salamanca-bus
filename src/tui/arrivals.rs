@@ -11,7 +11,7 @@ use crate::api::{self, Arrival};
 use super::i18n::{ago, tr};
 use super::map::{City, Point, point};
 use super::theme::{line_colour, theme};
-use super::widgets::{badge, clip, panel, with_side_panel};
+use super::widgets::{Focus, badge, clip, panel, with_side_panel};
 use super::worker::Shared;
 use super::{App, Hit};
 
@@ -88,7 +88,12 @@ impl App {
             let age = fetched.map_or(tr("cargando…", "loading…").to_owned(), |(at, _)| {
                 ago(*at)
             });
-            let block = panel(&format!("★ {id} · {name}"), i == self.selected)
+            let focus = if i == self.selected {
+                Focus::Active
+            } else {
+                Focus::Idle
+            };
+            let block = panel(&format!("★ {id} · {name}"), focus)
                 .title_top(Line::from(format!("{age} ")).fg(t.muted).right_aligned());
             let width = usize::from(rect.width);
             let rows: Vec<Line> = match fetched {
@@ -151,7 +156,7 @@ impl App {
         self.draw_city(
             frame,
             side,
-            panel(tr("Autobuses en camino", "Buses on their way"), false),
+            panel(tr("Autobuses en camino", "Buses on their way"), Focus::Idle),
             city,
         );
     }

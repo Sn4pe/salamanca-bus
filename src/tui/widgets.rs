@@ -18,13 +18,19 @@ pub(super) fn badge(line: &str) -> Span<'static> {
     )
 }
 
+/// Whether a panel is the one picked: it stands out from the rest.
+#[derive(Clone, Copy)]
+pub(super) enum Focus {
+    Active,
+    Idle,
+}
+
 /// A flat surface titled on its first row, no borders.
-pub(super) fn panel(title: &str, active: bool) -> Block<'static> {
+pub(super) fn panel(title: &str, focus: Focus) -> Block<'static> {
     let t = theme();
-    let (surface, text) = if active {
-        (t.panel, t.primary)
-    } else {
-        (t.surface, t.fg)
+    let (surface, text) = match focus {
+        Focus::Active => (t.panel, t.primary),
+        Focus::Idle => (t.surface, t.fg),
     };
     Block::new()
         .style(Style::new().bg(surface))

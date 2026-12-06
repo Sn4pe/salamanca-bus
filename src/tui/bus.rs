@@ -45,8 +45,13 @@ impl App {
         let left = 1.0 - (since.as_secs_f64() / DRIVE.as_secs_f64()).min(1.0);
         // Out of sight at first, braking as it nears the sign.
         let x = parked - (f64::from(parked + BUS_WIDTH) * left.powi(3)).round() as i32;
-        let (spoke, open) = (x.rem_euclid(4) as usize, since >= DOORS_OPEN);
-        let paint = |pixel, col, row| sprite_colour(pixel, col, row, spoke, open);
+        let spoke = x.rem_euclid(4) as usize;
+        let doors = if since >= DOORS_OPEN {
+            Doors::Open
+        } else {
+            Doors::Closed
+        };
+        let paint = |pixel, col, row| sprite_colour(pixel, col, row, spoke, doors);
         draw_sprite(frame, area, parked + BUS_WIDTH + 2, &STOP_SIGN, paint);
         draw_sprite(frame, area, x, &BUS, paint);
         let road = Rect {
@@ -93,16 +98,22 @@ fn draw_sprite(
     }
 }
 
-/// `spoke` is which of a hub's four pixels is lit, so the wheels turn; `open` is the doors.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Doors {
+    Closed,
+    Open,
+}
+
+/// `spoke` is which of a hub's four pixels is lit, so the wheels turn.
 /// The bus keeps its own colours in both themes; only the sign's frame follows the theme.
-fn sprite_colour(pixel: u8, x: usize, y: usize, spoke: usize, open: bool) -> Option<Color> {
+fn sprite_colour(pixel: u8, x: usize, y: usize, spoke: usize, doors: Doors) -> Option<Color> {
     let hex = match pixel {
         b'F' => return Some(theme().fg),
         b'B' => 0x3f9de3,
-        b'i' if !open => 0x3f9de3,
+        b'i' if doors == Doors::Closed => 0x3f9de3,
         b'D' => 0x2f6ea8,
         b'W' => 0x9dcff5,
-        b'd' if !open => 0x9dcff5,
+        b'd' if doors == Doors::Closed => 0x9dcff5,
         b'd' | b'i' | b'S' => 0x1e2941,
         b'L' => 0xe4e9f2,
         b'A' => 0xe0b25c,

@@ -11,7 +11,7 @@ use crate::api;
 use super::i18n::tr;
 use super::map::{City, Point, point};
 use super::theme::{line_colour, theme};
-use super::widgets::{clip, panel, with_side_panel};
+use super::widgets::{Focus, clip, panel, with_side_panel};
 use super::worker::Shared;
 use super::{App, Hit};
 
@@ -179,6 +179,6 @@ impl App {
             labels,
             ..City::default()
         };
-        self.draw_city(frame, side, panel(&title, false), city);
+        self.draw_city(frame, side, panel(&title, Focus::Idle), city);
     }
 }

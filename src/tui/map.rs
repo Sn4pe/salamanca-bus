@@ -13,7 +13,7 @@ use crate::api::{self, Stop, Vehicle};
 
 use super::i18n::{ago, tr};
 use super::theme::{line_colour, theme};
-use super::widgets::{badge, clip, panel};
+use super::widgets::{Focus, badge, clip, panel};
 use super::worker::Shared;
 use super::{App, Hit};
 
@@ -221,7 +221,7 @@ impl App {
                 " number = the bus's line   ★ saved stop",
             ),
         };
-        let block = panel(&title, false)
+        let block = panel(&title, Focus::Idle)
             .title_top(Line::from(format!("{age} ")).fg(t.muted).right_aligned())
             .title_bottom(Line::from(key).fg(t.muted))
             .title_bottom(Line::from("© OpenStreetMap ").fg(t.muted).right_aligned());
@@ -237,7 +237,7 @@ impl App {
         self.map_frame = Some(self.draw_city(frame, map, block, city));
 
         let Some(side) = side else { return };
-        let block = panel(tr("Líneas en servicio", "Lines running"), false);
+        let block = panel(tr("Líneas en servicio", "Lines running"), Focus::Idle);
         let inner = block.inner(side);
         let on_road = lines_on_road(&s.positions);
         let mut entries = vec![(

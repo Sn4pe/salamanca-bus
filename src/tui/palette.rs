@@ -1,5 +1,7 @@
 //! The ctrl+p command palette.
 
+use std::ops::ControlFlow::{self, Break, Continue};
+
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Margin, Rect};
@@ -12,7 +14,7 @@ use crate::api::{self, Lang};
 use super::i18n::{lang, set_lang, tr};
 use super::settings::{load_settings, save_settings};
 use super::theme::{Appearance, appearance, set_appearance, theme};
-use super::widgets::{clip, panel};
+use super::widgets::{Focus, clip, panel};
 use super::{App, Hit, Tab};
 
 #[derive(Clone, Copy)]
@@ -32,11 +34,10 @@ pub(super) struct Palette {
 }
 
 impl App {
-    /// Returns true to quit.
-    pub(super) fn on_palette_key(&mut self, code: KeyCode) -> bool {
+    pub(super) fn on_palette_key(&mut self, code: KeyCode) -> ControlFlow<()> {
         let found = self.palette_commands();
         let Some(p) = self.palette.as_mut() else {
-            return false;
+            return Continue(());
         };
         match code {
             KeyCode::Esc => self.palette = None,
@@ -53,11 +54,11 @@ impl App {
             KeyCode::Enter => {
                 let chosen = found.get(p.selected).map(|&(c, ..)| c);
                 self.palette = None;
-                return chosen.is_some_and(|c| self.run(c));
+                return chosen.map_or(Continue(()), |c| self.run(c));
             }
             _ => {}
         }
-        false
+        Continue(())
     }
 
     /// The commands whose name matches what is typed in the palette: (command, name, key).
@@ -102,8 +103,7 @@ impl App {
             .collect()
     }
 
-    /// Returns true to quit.
-    pub(super) fn run(&mut self, command: Command) -> bool {
+    pub(super) fn run(&mut self, command: Command) -> ControlFlow<()> {
         let mut s = self.shared.lock().unwrap();
         match command {
             Command::Go(tab) => s.tab = tab,
@@ -130,9 +130,9 @@ impl App {
                 settings.lang = Some(lang);
                 save_settings(&settings);
             }
-            Command::Quit => return true,
+            Command::Quit => return Break(()),
         }
-        false
+        Continue(())
     }
 
     /// A box over the middle of the screen: what is typed, then the matching commands.
@@ -153,7 +153,7 @@ impl App {
             height,
         };
         frame.render_widget(Clear, area);
-        let block = panel(tr("Comandos", "Commands"), true).title_top(
+        let block = panel(tr("Comandos", "Commands"), Focus::Active).title_top(
             Line::from(tr("esc cerrar ", "esc close "))
                 .fg(t.muted)
                 .right_aligned(),

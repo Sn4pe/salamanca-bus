@@ -1,3 +1,5 @@
+use std::ops::ControlFlow::{self, Break, Continue};
+
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -10,9 +12,15 @@ use super::palette::Palette;
 use super::settings::save_favourites;
 use super::{App, Hit, Tab};
 
+/// Which way to move through a list.
+#[derive(Clone, Copy)]
+enum Step {
+    Next,
+    Previous,
+}
+
 impl App {
-    /// Returns true to quit.
-    pub(super) fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
+    pub(super) fn on_mouse(&mut self, mouse: MouseEvent) -> ControlFlow<()> {
         let at = Position::new(mouse.column, mouse.row);
         self.mouse = Some(at);
         let on_map = self.shared.lock().unwrap().tab == Tab::Map;
@@ -22,19 +30,23 @@ impl App {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if over_map => {
                 let closer = mouse.kind == MouseEventKind::ScrollUp;
                 self.zoom(if closer { 0.8 } else { 1.25 }, Some(at));
-                false
+                Continue(())
             }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
                 if on_map && self.palette.is_none() =>
             {
-                self.cycle_line(mouse.kind == MouseEventKind::ScrollDown);
-                false
+                self.cycle_line(if mouse.kind == MouseEventKind::ScrollDown {
+                    Step::Next
+                } else {
+                    Step::Previous
+                });
+                Continue(())
             }
             MouseEventKind::ScrollDown => self.on_key(KeyCode::Down.into()),
             MouseEventKind::ScrollUp => self.on_key(KeyCode::Up.into()),
             MouseEventKind::Down(MouseButton::Left) if over_map => {
                 self.drag = self.map_frame.map(|m| (at, self.view.unwrap_or(m.view())));
-                false
+                Continue(())
             }
             MouseEventKind::Drag(MouseButton::Left) => {
                 // A click without movement leaves the view as it was.
@@ -47,11 +59,11 @@ impl App {
                     let centre = (start.centre.0 - dx * w, start.centre.1 + dy * h);
                     self.view = Some(View { centre, ..start }.clamped());
                 }
-                false
+                Continue(())
             }
             MouseEventKind::Up(MouseButton::Left) => {
                 self.drag = None;
-                false
+                Continue(())
             }
             MouseEventKind::Down(MouseButton::Left) if self.palette.is_some() => {
                 // Nothing under the palette takes the click: outside it, the click only closes it.
@@ -62,11 +74,11 @@ impl App {
                         return self
                             .palette_commands()
                             .get(i)
-                            .is_some_and(|&(c, ..)| self.run(c));
+                            .map_or(Continue(()), |&(c, ..)| self.run(c));
                     }
                     _ => self.palette = None,
                 }
-                false
+                Continue(())
             }
             MouseEventKind::Down(MouseButton::Left) => {
                 let hit = self
@@ -91,24 +103,23 @@ impl App {
                     Some(Hit::Palette) => self.palette = Some(Palette::default()),
                     Some(Hit::Command(_)) | None => {}
                 }
-                false
+                Continue(())
             }
-            _ => false,
+            _ => Continue(()),
         }
     }
 
-    /// Returns true to quit.
-    pub(super) fn on_key(&mut self, key: KeyEvent) -> bool {
+    pub(super) fn on_key(&mut self, key: KeyEvent) -> ControlFlow<()> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
-            return true;
+            return Break(());
         }
         if ctrl && key.code == KeyCode::Char('p') {
             self.palette = match self.palette {
                 Some(_) => None,
                 None => Some(Palette::default()),
             };
-            return false;
+            return Continue(());
         }
         if self.palette.is_some() {
             return self.on_palette_key(key.code);
@@ -147,7 +158,7 @@ impl App {
                 }
             }
 
-            (_, KeyCode::Char('q') | KeyCode::Esc) => return true,
+            (_, KeyCode::Char('q') | KeyCode::Esc) => return Break(()),
             (_, KeyCode::Char('r')) => s.refresh = true,
 
             (Tab::Arrivals, KeyCode::Down | KeyCode::Char('j')) => {
@@ -167,7 +178,11 @@ impl App {
 
             (Tab::Map, KeyCode::Down | KeyCode::Right | KeyCode::Up | KeyCode::Left) => {
                 drop(s);
-                self.cycle_line(matches!(key.code, KeyCode::Down | KeyCode::Right));
+                self.cycle_line(if matches!(key.code, KeyCode::Down | KeyCode::Right) {
+                    Step::Next
+                } else {
+                    Step::Previous
+                });
             }
             (Tab::Map, KeyCode::Char('+' | '=')) => self.zoom(0.8, None),
             (Tab::Map, KeyCode::Char('-')) => self.zoom(1.25, None),
@@ -190,11 +205,11 @@ impl App {
             }
             _ => {}
         }
-        false
+        Continue(())
     }
 
     /// All lines, then each line with a bus on the road, then all again.
-    fn cycle_line(&mut self, forward: bool) {
+    fn cycle_line(&mut self, step: Step) {
         let s = self.shared.lock().unwrap();
         let mut options: Vec<Option<String>> = vec![None];
         options.extend(
@@ -203,7 +218,10 @@ impl App {
                 .map(|(line, _, _)| Some(line)),
         );
         let at = options.iter().position(|o| *o == self.line).unwrap_or(0);
-        let step = if forward { 1 } else { options.len() - 1 };
+        let step = match step {
+            Step::Next => 1,
+            Step::Previous => options.len() - 1,
+        };
         self.line = options[(at + step) % options.len()].clone();
         self.view = None;
     }

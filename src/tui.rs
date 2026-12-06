@@ -13,6 +13,7 @@ mod widgets;
 mod worker;
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{io, thread};
@@ -140,12 +141,12 @@ impl App {
             if !event::poll(Duration::from_millis(if moving { 33 } else { 200 }))? {
                 continue;
             }
-            let quit = match event::read()? {
+            let flow = match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => self.on_key(key),
                 Event::Mouse(mouse) => self.on_mouse(mouse),
-                _ => false,
+                _ => ControlFlow::Continue(()),
             };
-            if quit {
+            if flow.is_break() {
                 return Ok(());
             }
         }

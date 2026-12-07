@@ -1,4 +1,5 @@
 mod api;
+mod config;
 mod tui;
 
 use std::io::{self, IsTerminal, Write};
@@ -121,7 +122,7 @@ fn watch(client: &Client, stop: &Stop, line: Option<&str>, interval: u64) -> Res
                 last = now["arrivals"].clone();
             }
             Ok(_) => {}
-            Err(e @ Error::Blocked) => return Err(e),
+            Err(e @ Error::Blocked(_)) => return Err(e),
             Err(e) => eprintln!("{}", json!({"error": e.to_string()})),
         }
         sleep(Duration::from_secs(interval));
@@ -164,7 +165,7 @@ fn print_line(text: &str) {
 
 fn exit_code(error: &Error) -> i32 {
     match error {
-        Error::Blocked | Error::RateLimited => 3,
+        Error::Blocked(_) | Error::RateLimited => 3,
         _ => 1,
     }
 }

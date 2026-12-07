@@ -10,8 +10,8 @@ use crate::api::{self, Arrival, Client, Vehicle};
 use super::Tab;
 use super::map::Point;
 
-/// The official map refreshes at this pace.
-const POSITIONS_EVERY: Duration = Duration::from_secs(5);
+/// The official map refreshes every 5 s; an unofficial client asks less often.
+const POSITIONS_EVERY: Duration = Duration::from_secs(30);
 const ARRIVALS_EVERY: Duration = Duration::from_secs(30);
 
 const TRAIL_POINTS: usize = 24;

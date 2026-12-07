@@ -1,26 +1,13 @@
 //! Settings and favourites on disk, and the system's language and appearance.
 
-use std::fs;
-use std::path::PathBuf;
-
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::api::Lang;
+use crate::config;
 
 use super::theme::Appearance;
-
-fn config_file(name: &str) -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("salbus").join(name))
-}
-
-fn favourites_path() -> Option<PathBuf> {
-    config_file("favourites.json")
-}
 
 /// Only what the user picked; anything left out follows the system.
 #[derive(Default, Serialize, Deserialize)]
@@ -45,20 +32,16 @@ fn or_unset<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Opti
 }
 
 pub(super) fn load_settings() -> Settings {
-    config_file("settings.json")
-        .and_then(|path| fs::read_to_string(path).ok())
+    config::read("settings.json")
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
 pub(super) fn save_settings(settings: &Settings) {
-    let Some(path) = config_file("settings.json") else {
-        return;
-    };
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    let _ = fs::write(path, serde_json::to_string(settings).unwrap_or_default());
+    config::write(
+        "settings.json",
+        &serde_json::to_string(settings).unwrap_or_default(),
+    );
 }
 
 /// The locale variables first; if none says a language, macOS's preferred languages.
@@ -99,8 +82,7 @@ fn macos_default(key: &str) -> Option<String> {
 }
 
 pub(super) fn load_favourites() -> Vec<String> {
-    let saved: Vec<String> = favourites_path()
-        .and_then(|path| fs::read_to_string(path).ok())
+    let saved: Vec<String> = config::read("favourites.json")
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
     // Ids end up in a URL: keep only stop numbers.
@@ -111,13 +93,10 @@ pub(super) fn load_favourites() -> Vec<String> {
 }
 
 pub(super) fn save_favourites(favourites: &[String]) {
-    let Some(path) = favourites_path() else {
-        return;
-    };
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    let _ = fs::write(path, serde_json::to_string(favourites).unwrap_or_default());
+    config::write(
+        "favourites.json",
+        &serde_json::to_string(favourites).unwrap_or_default(),
+    );
 }
 
 #[cfg(test)]

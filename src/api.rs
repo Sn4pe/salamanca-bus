@@ -13,8 +13,10 @@ const BASE: &str = "https://salamancadetransportes.com/api/siri";
 const SPACING: Duration = Duration::from_secs(2);
 /// Waits after a 429 before each retry; after the last one the request fails.
 const BACKOFF_SECS: [u64; 2] = [8, 16];
-/// A 403 is Cloudflare's wall for the whole IP. Send nothing for this long.
-const BLOCK_PAUSE: Duration = Duration::from_secs(300);
+/// A 403 is the site's firewall turning us away. Each one in a row waits longer before trying
+/// again, and the wait outlives the process so a restart doesn't knock straight away.
+const BLOCK_PAUSES_MIN: [u64; 3] = [5, 15, 60];
+const BLOCK_FILE: &str = "blocked.json";
 
 /// The language of messages meant for people.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,7 +28,8 @@ pub enum Lang {
 
 #[derive(Debug, Clone)]
 pub enum Error {
-    Blocked,
+    /// Minutes until the next try.
+    Blocked(u64),
     RateLimited,
     Http(u16),
     Network(String),
@@ -36,11 +39,11 @@ pub enum Error {
 impl Error {
     pub fn message(&self, lang: Lang) -> String {
         match (self, lang) {
-            (Error::Blocked, Lang::Es) => {
-                "bloqueado por la web (403); sin peticiones durante 5 min".to_owned()
+            (Error::Blocked(min), Lang::Es) => {
+                format!("bloqueado por la web (403); reintento en {min} min")
             }
-            (Error::Blocked, Lang::En) => {
-                "blocked by the site (403); no requests for 5 min".to_owned()
+            (Error::Blocked(min), Lang::En) => {
+                format!("blocked by the site (403); retrying in {min} min")
             }
             (Error::RateLimited, Lang::Es) => {
                 "demasiadas peticiones (429); prueba en un minuto".to_owned()
@@ -115,7 +118,38 @@ pub struct Arrival {
 
 struct Gate {
     next: Instant,
-    blocked_until: Option<Instant>,
+    block: Block,
+}
+
+/// 403s in a row and when the last pause ends, as epoch seconds so it can be saved.
+#[derive(Default, Serialize, Deserialize)]
+struct Block {
+    strikes: usize,
+    until: i64,
+}
+
+impl Block {
+    fn load() -> Self {
+        crate::config::read(BLOCK_FILE)
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self) {
+        crate::config::write(BLOCK_FILE, &serde_json::to_string(self).unwrap_or_default());
+    }
+
+    /// Whole minutes left, rounded up; `None` once the pause is over.
+    fn minutes_left(&self, now: i64) -> Option<u64> {
+        let secs = u64::try_from(self.until - now).ok().filter(|&s| s > 0)?;
+        Some(secs.div_ceil(60))
+    }
+
+    fn strike(&mut self, now: i64) {
+        let pause = BLOCK_PAUSES_MIN[self.strikes.min(BLOCK_PAUSES_MIN.len() - 1)];
+        self.strikes += 1;
+        self.until = now + i64::try_from(pause * 60).unwrap_or(i64::MAX);
+    }
 }
 
 pub struct Client {
@@ -135,7 +169,7 @@ impl Client {
             agent,
             gate: Mutex::new(Gate {
                 next: Instant::now(),
-                blocked_until: None,
+                block: Block::load(),
             }),
         }
     }
@@ -145,11 +179,8 @@ impl Client {
         let mut gate = self.gate.lock().expect("request gate lock poisoned");
         let mut backoffs = BACKOFF_SECS.iter();
         loop {
-            if gate
-                .blocked_until
-                .is_some_and(|until| Instant::now() < until)
-            {
-                return Err(Error::Blocked);
+            if let Some(min) = gate.block.minutes_left(now_epoch()) {
+                return Err(Error::Blocked(min));
             }
             sleep(gate.next.saturating_duration_since(Instant::now()));
             let result = self
@@ -161,6 +192,10 @@ impl Client {
             let mut response = result.map_err(|e| Error::Network(e.to_string()))?;
             match response.status().as_u16() {
                 200 => {
+                    if gate.block.strikes > 0 {
+                        gate.block = Block::default();
+                        gate.block.save();
+                    }
                     let mut body: Value = response
                         .body_mut()
                         .read_json()
@@ -175,8 +210,10 @@ impl Client {
                     None => return Err(Error::RateLimited),
                 },
                 403 => {
-                    gate.blocked_until = Some(Instant::now() + BLOCK_PAUSE);
-                    return Err(Error::Blocked);
+                    let now = now_epoch();
+                    gate.block.strike(now);
+                    gate.block.save();
+                    return Err(Error::Blocked(gate.block.minutes_left(now).unwrap_or(0)));
                 }
                 code => return Err(Error::Http(code)),
             }
@@ -481,6 +518,20 @@ pub fn utc_iso(epoch: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_block_in_a_row_waits_longer() {
+        let mut block = Block::default();
+        let waits: Vec<_> = (0..4)
+            .map(|_| {
+                block.strike(1000);
+                block.minutes_left(1000)
+            })
+            .collect();
+        assert_eq!(waits, [Some(5), Some(15), Some(60), Some(60)]);
+        assert_eq!(block.minutes_left(1000 + 59 * 60 + 1), Some(1));
+        assert_eq!(block.minutes_left(1000 + 60 * 60), None);
+    }
 
     #[test]
     fn vehicle_json_keeps_its_field_names() {

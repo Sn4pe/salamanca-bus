@@ -81,7 +81,9 @@ fn main() {
         }),
     };
     match result {
-        Ok(value) => print_line(&serde_json::to_string_pretty(&value).unwrap()),
+        Ok(value) => print_line(
+            &serde_json::to_string_pretty(&value).expect("a JSON value always serializes"),
+        ),
         Err(e) => fail(&e.to_string(), json!({}), exit_code(&e)),
     }
 }

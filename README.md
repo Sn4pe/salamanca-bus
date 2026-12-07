@@ -58,7 +58,7 @@ o más cada pestaña añade un panel lateral.
 - **Llegadas:** una tarjeta por parada guardada, refrescada cada 30 s. La barra se llena según se
   acerca el autobús. Al lado, un mapa con los autobuses que vienen hacia la parada elegida.
   `↑` `↓` eligen parada, `d` la quita, `r` refresca ya.
-- **Mapa:** calles, río, paradas y autobuses en vivo, refrescado cada 5 s. Cada autobús es el
+- **Mapa:** calles, río, paradas y autobuses en vivo, refrescado cada 30 s. Cada autobús es el
   número de su línea, sobre el centro de la ciudad (las paradas más alejadas quedan fuera).
   La rueda acerca o aleja donde está el ratón, y arrastrar lo mueve; con teclado, `+` `-` para el
   zoom, `w` `a` `s` `d` para moverlo y `0` para volver a encuadrar. Al acercarse aparecen todas las

@@ -1,4 +1,5 @@
 mod api;
+mod config;
 mod tui;
 
 use std::io::{self, IsTerminal, Write};
